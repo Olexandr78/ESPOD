@@ -38,6 +38,7 @@
 #define TFT_CS    15
 #define TFT_DC     2
 #define TFT_RST   -1
+#define TFT_BL    21
 #define TFT_SCK   14
 #define TFT_MOSI  13
 #define TFT_MISO  12
@@ -59,10 +60,8 @@
 
 SPIClass tftSPI(HSPI);
 SPIClass sdSPI(VSPI);
-SPIClass touchSPI(HSPI);
 
 Adafruit_ILI9341 tft(&tftSPI, TFT_DC, TFT_CS, TFT_RST);
-XPT2046_Touchscreen touch(TP_CS, TP_IRQ);
 
 BluetoothA2DPSource a2dp;
 
@@ -712,14 +711,46 @@ int32_t audioCallback(
 // TOUCH HANDLING
 // ============================================================
 
+// XPT2046 is bit-banged: its pins are separate from both TFT HSPI and SD VSPI.
+uint16_t readTouch12(uint8_t command) {
+  digitalWrite(TP_CS, LOW);
+  for (int bit = 7; bit >= 0; --bit) {
+    digitalWrite(TP_MOSI, (command >> bit) & 1);
+    digitalWrite(TP_SCK, LOW);
+    delayMicroseconds(2);
+    digitalWrite(TP_SCK, HIGH);
+    delayMicroseconds(2);
+  }
+
+  uint16_t value = 0;
+  for (int bit = 0; bit < 16; ++bit) {
+    digitalWrite(TP_SCK, LOW);
+    delayMicroseconds(2);
+    digitalWrite(TP_SCK, HIGH);
+    value = (value << 1) | (digitalRead(TP_MISO) ? 1 : 0);
+    delayMicroseconds(2);
+  }
+  digitalWrite(TP_CS, HIGH);
+  return (value >> 3) & 0x0FFF;
+}
+
+TS_Point readTouchPoint() {
+  uint16_t x = readTouch12(0xD0);
+  uint16_t y = readTouch12(0x90);
+  uint16_t z1 = readTouch12(0xB0);
+  uint16_t z2 = readTouch12(0xC0);
+  uint16_t pressure = (z1 > 0 && z2 < 4095) ? (z1 + 4095 - z2) : 0;
+  return TS_Point(x, y, pressure);
+}
+
 bool touchPressed() {
-  return touch.touched();
+  return digitalRead(TP_IRQ) == LOW;
 }
 
 void handleTouch() {
   if (!touchPressed()) return;
 
-  TS_Point p = touch.getPoint();
+  TS_Point p = readTouchPoint();
 
   // Typical CYD calibration.
   // May need adjustment for a different board revision.
@@ -913,6 +944,12 @@ void drawScreen() {
 void setup() {
   Serial.begin(115200);
 
+  // CYD backlight is active HIGH on GPIO21.
+  pinMode(TFT_BL, OUTPUT);
+  digitalWrite(TFT_BL, HIGH);
+
+  Serial.println("ESPOD: starting TFT");
+
   // TFT SPI
   tftSPI.begin(
     TFT_SCK,
@@ -924,21 +961,23 @@ void setup() {
   tft.begin();
   tft.setRotation(1);
   tft.fillScreen(ILI9341_BLACK);
+  Serial.println("ESPOD: TFT initialized");
 
-  // Touch SPI
-  touchSPI.begin(
-    TP_SCK,
-    TP_MISO,
-    TP_MOSI,
-    TP_CS
-  );
-
-  touch.begin(touchSPI);
-  touch.setRotation(1);
+  // Touch uses dedicated GPIOs and software SPI so it cannot reconfigure
+  // the TFT's HSPI controller or collide with the SD card's VSPI bus.
+  pinMode(TP_CS, OUTPUT);
+  pinMode(TP_SCK, OUTPUT);
+  pinMode(TP_MOSI, OUTPUT);
+  pinMode(TP_MISO, INPUT);
+  pinMode(TP_IRQ, INPUT);
+  digitalWrite(TP_CS, HIGH);
+  digitalWrite(TP_SCK, HIGH);
 
   // JPEG decoder
   TJpgDec.setJpgScale(1);
   TJpgDec.setCallback(jpegOutput);
+
+  Serial.println("ESPOD: touch GPIO initialized");
 
   // SD SPI
   sdSPI.begin(
@@ -988,6 +1027,7 @@ void setup() {
 
   currentScreen = SCREEN_HOME;
   drawHome();
+  Serial.println("ESPOD: home screen drawn");
 
   Serial.println();
   Serial.println("===== ESPOD TOUCH 0.2 =====");
