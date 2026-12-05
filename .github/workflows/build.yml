@@ -1,0 +1,59 @@
+name: Build ESPOD firmware
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Arduino CLI
+        uses: arduino/setup-arduino-cli@v2
+
+      - name: Configure ESP32 core
+        run: |
+          arduino-cli config init
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@3.3.6
+
+      - name: Install libraries
+        run: |
+          arduino-cli lib install "Adafruit GFX Library"
+          arduino-cli lib install "Adafruit BusIO"
+          arduino-cli lib install --zip-path ./ESP32-A2DP.zip
+          arduino-cli lib install --zip-path ./Adafruit_ILI9341.zip
+          arduino-cli lib install --zip-path ./TJpg_Decoder.zip
+          arduino-cli lib install --zip-path ./XPT2046_Touchscreen.zip
+
+      - name: Prepare sketch
+        run: |
+          mkdir -p build-src/ESPOD
+          cp sketch_dec05a.ino build-src/ESPOD/ESPOD.ino
+          cp minimp3.h build-src/ESPOD/minimp3.h
+
+      - name: Compile ESP32 firmware
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32 \
+            --warnings all \
+            --build-path "$GITHUB_WORKSPACE/build" \
+            "$GITHUB_WORKSPACE/build-src/ESPOD"
+
+      - name: Upload firmware and build files
+        uses: actions/upload-artifact@v4
+        with:
+          name: ESPOD-firmware
+          path: |
+            build/*.bin
+            build/*.elf
+            build/*.map
+          if-no-files-found: error
+          retention-days: 30
