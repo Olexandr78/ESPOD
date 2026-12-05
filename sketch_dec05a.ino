@@ -420,12 +420,15 @@ void openPhoto(int index) {
 
   tft.fillScreen(ILI9341_BLACK);
 
-  TJpgDec.drawSdJpg(
-    0,
-    0,
-    photos[currentPhoto].c_str(),
-    SD
-  );
+  File photoFile = SD.open(photos[currentPhoto], FILE_READ);
+  if (!photoFile) {
+    tft.setTextColor(ILI9341_RED);
+    tft.setCursor(10, 10);
+    tft.print("PHOTO OPEN ERROR");
+    return;
+  }
+  TJpgDec.drawSdJpg(0, 0, photoFile);
+  photoFile.close();
 
   drawButton(5, 285, 95, 45, "BACK", ILI9341_RED);
   drawButton(112, 285, 95, 45, "PREV", ILI9341_BLUE);
@@ -438,16 +441,16 @@ void openPhoto(int index) {
 // BLUETOOTH DEVICE LIST
 // ============================================================
 
-void onDeviceFound(
+bool onDeviceFound(
   const char *name,
-  esp_bd_addr_t address,
+  uint8_t *address,
   int rssi
 ) {
-  if (!name || btCount >= MAX_BT) return;
+  if (!name || !address || btCount >= MAX_BT) return false;
 
   for (int i = 0; i < btCount; i++) {
     if (memcmp(btDevices[i].address, address, 6) == 0) {
-      return;
+      return false;
     }
   }
 
@@ -460,6 +463,7 @@ void onDeviceFound(
   memcpy(btDevices[btCount].address, address, 6);
 
   btCount++;
+  return false; // Keep scanning; connection is selected manually.
 }
 
 void onDiscovery(esp_bt_gap_discovery_state_t state) {
@@ -623,12 +627,13 @@ void decoderTask(void *parameter) {
       continue;
     }
 
+    mp3dec_frame_info_t frameInfo;
     int samples = mp3dec_decode_frame(
       &mp3Decoder,
       mp3Input,
       bytesRead,
       decodedPCM,
-      nullptr
+      &frameInfo
     );
 
     // minimp3 reports samples per channel.
@@ -638,7 +643,7 @@ void decoderTask(void *parameter) {
 
     // The A2DP stream uses stereo PCM.
     // Mono MP3 frames are duplicated to both channels.
-    int channels = mp3Decoder.info.channels;
+    int channels = frameInfo.channels;
 
     if (channels != 1 && channels != 2) {
       continue;
