@@ -220,12 +220,12 @@ void drawHome() {
 
   tft.setTextSize(2);
   tft.setTextColor(sdReady ? ILI9341_GREEN : ILI9341_RED);
-  tft.setCursor(20, 225);
+  tft.setCursor(20, 205);
   tft.print("SD: ");
   tft.print(sdReady ? "READY" : "ERROR");
 
   tft.setTextColor(ILI9341_WHITE);
-  tft.setCursor(20, 255);
+  tft.setCursor(20, 225);
   tft.print(statusText);
 }
 
@@ -285,9 +285,9 @@ void drawMusic() {
     tft.print(tracks[i]);
   }
 
-  drawButton(5, 300, 95, 35, "BACK", ILI9341_RED);
-  drawButton(112, 300, 95, 35, "PLAY", ILI9341_GREEN);
-  drawButton(220, 300, 95, 35, "MORE", ILI9341_BLUE);
+  drawButton(5, 190, 95, 40, "BACK", ILI9341_RED);
+  drawButton(112, 190, 95, 40, "PLAY", ILI9341_GREEN);
+  drawButton(220, 190, 95, 40, "MORE", ILI9341_BLUE);
 }
 
 // ============================================================
@@ -324,10 +324,10 @@ void drawPlayer() {
   tft.print("Bluetooth: ");
   tft.println(btConnected ? "CONNECTED" : "NOT CONNECTED");
 
-  drawButton(5, 215, 70, 55, "<<", ILI9341_BLUE);
-  drawButton(85, 215, 70, 55, paused ? "PLAY" : "PAUSE", ILI9341_GREEN);
-  drawButton(165, 215, 70, 55, ">>", ILI9341_BLUE);
-  drawButton(245, 215, 70, 55, "BACK", ILI9341_RED);
+  drawButton(5, 180, 70, 50, "<<", ILI9341_BLUE);
+  drawButton(85, 180, 70, 50, paused ? "PLAY" : "PAUSE", ILI9341_GREEN);
+  drawButton(165, 180, 70, 50, ">>", ILI9341_BLUE);
+  drawButton(245, 180, 70, 50, "BACK", ILI9341_RED);
 }
 
 // ============================================================
@@ -389,9 +389,9 @@ void drawPhotos() {
     tft.print(photos[i]);
   }
 
-  drawButton(5, 300, 95, 35, "BACK", ILI9341_RED);
-  drawButton(112, 300, 95, 35, "OPEN", ILI9341_GREEN);
-  drawButton(220, 300, 95, 35, "MORE", ILI9341_BLUE);
+  drawButton(5, 190, 95, 40, "BACK", ILI9341_RED);
+  drawButton(112, 190, 95, 40, "OPEN", ILI9341_GREEN);
+  drawButton(220, 190, 95, 40, "MORE", ILI9341_BLUE);
 }
 
 // TJpg_Decoder callback
@@ -429,9 +429,9 @@ void openPhoto(int index) {
   TJpgDec.drawSdJpg(0, 0, photoFile);
   photoFile.close();
 
-  drawButton(5, 285, 95, 45, "BACK", ILI9341_RED);
-  drawButton(112, 285, 95, 45, "PREV", ILI9341_BLUE);
-  drawButton(220, 285, 95, 45, "NEXT", ILI9341_BLUE);
+  drawButton(5, 190, 95, 40, "BACK", ILI9341_RED);
+  drawButton(112, 190, 95, 40, "PREV", ILI9341_BLUE);
+  drawButton(220, 190, 95, 40, "NEXT", ILI9341_BLUE);
 
   currentScreen = SCREEN_PHOTO;
 }
@@ -511,9 +511,9 @@ void drawBluetooth() {
     tft.print(btDevices[i].name);
   }
 
-  drawButton(5, 285, 95, 45, "BACK", ILI9341_RED);
-  drawButton(112, 285, 95, 45, "SCAN", ILI9341_BLUE);
-  drawButton(220, 285, 95, 45, "CONNECT", ILI9341_GREEN);
+  drawButton(5, 190, 95, 40, "BACK", ILI9341_RED);
+  drawButton(112, 190, 95, 40, "SCAN", ILI9341_BLUE);
+  drawButton(220, 190, 95, 40, "CONNECT", ILI9341_GREEN);
 }
 
 // ============================================================
@@ -782,7 +782,7 @@ void handleTouch() {
   }
 
   else if (currentScreen == SCREEN_MUSIC) {
-    if (y >= 300) {
+    if (y >= 190) {
       if (x < 105) {
         currentScreen = SCREEN_HOME;
         drawHome();
@@ -808,7 +808,7 @@ void handleTouch() {
   }
 
   else if (currentScreen == SCREEN_PLAYER) {
-    if (y >= 215 && y <= 275) {
+    if (y >= 180) {
       if (x < 80) {
         playPrevious();
       }
@@ -832,7 +832,7 @@ void handleTouch() {
   }
 
   else if (currentScreen == SCREEN_PHOTOS) {
-    if (y >= 300) {
+    if (y >= 190) {
       if (x < 105) {
         currentScreen = SCREEN_HOME;
         drawHome();
@@ -856,7 +856,7 @@ void handleTouch() {
   }
 
   else if (currentScreen == SCREEN_PHOTO) {
-    if (y >= 280) {
+    if (y >= 190) {
       if (x < 105) {
         currentScreen = SCREEN_PHOTOS;
         drawPhotos();
@@ -877,7 +877,7 @@ void handleTouch() {
   }
 
   else if (currentScreen == SCREEN_BLUETOOTH) {
-    if (y >= 285) {
+    if (y >= 190) {
       if (x < 105) {
         currentScreen = SCREEN_HOME;
         drawHome();
