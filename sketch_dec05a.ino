@@ -275,7 +275,7 @@ static void lvStartScreen(const char *caption) {
   lv_obj_set_style_text_color(title,lv_color_white(),0);
 
   lvList=lv_obj_create(lvRoot);
-  lv_obj_set_size(lvList,312,190);
+  lv_obj_set_size(lvList,312,154);
   lv_obj_align(lvList,LV_ALIGN_TOP_MID,0,38);
   lv_obj_set_style_bg_opa(lvList,LV_OPA_TRANSP,0);
   lv_obj_set_style_border_width(lvList,0,0);
