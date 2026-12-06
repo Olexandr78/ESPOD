@@ -172,13 +172,11 @@ void openPhoto(int index);
 // LVGL 8 UI — all screens, widgets and touch are managed by LVGL
 // ============================================================
 static lv_disp_draw_buf_t lvDrawBuffer;
-static lv_color_t lvDrawPixels[320 * 12];
+static lv_color_t lvDrawPixels[320 * 8];
 static lv_disp_drv_t lvDisplay;
 static lv_indev_drv_t lvInput;
 static lv_obj_t *lvRoot = nullptr;
 static lv_obj_t *lvList = nullptr;
-static lv_obj_t *lvPhotoCanvas = nullptr;
-static lv_color_t lvPhotoPixels[320 * 190];
 
 enum UiAction {
   UI_HOME_MUSIC=1, UI_HOME_PHOTOS, UI_HOME_BT, UI_HOME_PLAYER,
@@ -356,16 +354,8 @@ void drawPhotos() {
 }
 
 bool jpegOutput(int16_t x,int16_t y,uint16_t w,uint16_t h,uint16_t *bitmap) {
-  if(!lvPhotoCanvas)return false;
-  for(uint16_t row=0;row<h;row++){
-    int py=(int)y+(int)row-38;
-    if(py<0||py>=190)continue;
-    for(uint16_t col=0;col<w;col++){
-      int px=(int)x+(int)col;
-      if(px<0||px>=320)continue;
-      lvPhotoPixels[py*320+px].full=bitmap[row*w+col];
-    }
-  }
+  // Stream decoded JPEG blocks directly to TFT; no full-frame RAM buffer.
+  tft.drawRGBBitmap(x,y,bitmap,w,h);
   return true;
 }
 
@@ -373,22 +363,20 @@ void openPhoto(int index) {
   if(!sdReady||index<0||index>=photoCount)return;
   currentPhoto=index;
   lvStartScreen("PHOTO VIEWER");
-  memset(lvPhotoPixels,0,sizeof(lvPhotoPixels));
-  lvPhotoCanvas=lv_canvas_create(lvRoot);
-  lv_canvas_set_buffer(lvPhotoCanvas,lvPhotoPixels,320,190,LV_IMG_CF_TRUE_COLOR);
-  lv_obj_set_size(lvPhotoCanvas,320,190);
-  lv_obj_align(lvPhotoCanvas,LV_ALIGN_TOP_MID,0,38);
-  File photoFile=SD.open(photos[index],FILE_READ);
-  if(!photoFile){lv_obj_t *err=lv_label_create(lvList);lv_label_set_text(err,"PHOTO OPEN ERROR");return;}
-  TJpgDec.drawSdJpg(0,38,photoFile);
-  photoFile.close();
-  lv_obj_invalidate(lvPhotoCanvas);
+  lv_obj_t *hint=lv_label_create(lvList);
+  lv_label_set_text(hint,"Loading photo...");
   lv_obj_t *bar=lvBottomBar();
   lvButton(bar,"BACK",UI_BACK,88,36,0xA83D45);
   lvButton(bar,"PREV",UI_PREVIOUS,88,36,0x2456A6);
   lvButton(bar,"NEXT",UI_NEXT,88,36,0x2456A6);
   currentScreen=SCREEN_PHOTO;
+  lv_refr_now(NULL);
+  File photoFile=SD.open(photos[index],FILE_READ);
+  if(!photoFile){lv_label_set_text(hint,"PHOTO OPEN ERROR");return;}
+  TJpgDec.drawSdJpg(0,38,photoFile);
+  photoFile.close();
 }
+
 
 void drawBluetooth() {
   lvStartScreen("BLUETOOTH");
@@ -764,7 +752,7 @@ void setup() {
 
   // LVGL display + touch drivers (LVGL 8.3)
   lv_init();
-  lv_disp_draw_buf_init(&lvDrawBuffer,lvDrawPixels,nullptr,320*12);
+  lv_disp_draw_buf_init(&lvDrawBuffer,lvDrawPixels,nullptr,320*8);
   lv_disp_drv_init(&lvDisplay);
   lvDisplay.hor_res=320;lvDisplay.ver_res=240;
   lvDisplay.flush_cb=lvFlush;lvDisplay.draw_buf=&lvDrawBuffer;
