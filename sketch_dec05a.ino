@@ -754,8 +754,10 @@ void handleTouch() {
 
   // Typical CYD calibration.
   // May need adjustment for a different board revision.
-  int x = map(p.x, 200, 3800, 0, 320);
-  int y = map(p.y, 200, 3800, 0, 240);
+  // Rotation 3 is the 180-degree counterpart of rotation 1.
+  // Invert both touch axes so the controls stay aligned with the image.
+  int x = 319 - map(p.x, 200, 3800, 0, 319);
+  int y = 239 - map(p.y, 200, 3800, 0, 239);
 
   x = constrain(x, 0, 319);
   y = constrain(y, 0, 239);
@@ -959,7 +961,7 @@ void setup() {
   );
 
   tft.begin();
-  tft.setRotation(1);
+  tft.setRotation(3);  // 180°: USB-порт CYD снизу
   tft.fillScreen(ILI9341_BLACK);
   Serial.println("ESPOD: TFT initialized");
 
