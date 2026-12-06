@@ -188,10 +188,10 @@ enum UiAction {
 static void lvFlush(lv_disp_drv_t *disp,const lv_area_t *area,lv_color_t *pixels) {
   // LVGL's draw buffer is 320 x 8 pixels. Transfer it in bounded row
   // chunks so a clipped/large invalidation can never read past that buffer.
-  int32_t x1=max((int32_t)area->x1,0);
-  int32_t y1=max((int32_t)area->y1,0);
-  int32_t x2=min((int32_t)area->x2,319);
-  int32_t y2=min((int32_t)area->y2,239);
+  int32_t x1=max((int32_t)area->x1,(int32_t)0);
+  int32_t y1=max((int32_t)area->y1,(int32_t)0);
+  int32_t x2=min((int32_t)area->x2,(int32_t)319);
+  int32_t y2=min((int32_t)area->y2,(int32_t)239);
   if(x1<=x2 && y1<=y2) {
     uint32_t width=(uint32_t)(x2-x1+1);
     tft.startWrite();
