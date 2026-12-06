@@ -186,12 +186,30 @@ enum UiAction {
 };
 
 static void lvFlush(lv_disp_drv_t *disp,const lv_area_t *area,lv_color_t *pixels) {
-  uint32_t width=(uint32_t)(area->x2-area->x1+1);
-  uint32_t height=(uint32_t)(area->y2-area->y1+1);
-  tft.startWrite();
-  tft.setAddrWindow(area->x1,area->y1,width,height);
-  tft.writePixels((uint16_t *)&pixels->full,width*height,true,false);
-  tft.endWrite();
+  // LVGL's draw buffer is 320 x 8 pixels. Transfer it in bounded row
+  // chunks so a clipped/large invalidation can never read past that buffer.
+  int32_t x1=max((int32_t)area->x1,0);
+  int32_t y1=max((int32_t)area->y1,0);
+  int32_t x2=min((int32_t)area->x2,319);
+  int32_t y2=min((int32_t)area->y2,239);
+  if(x1<=x2 && y1<=y2) {
+    uint32_t width=(uint32_t)(x2-x1+1);
+    tft.startWrite();
+    for(int32_t y=y1;y<=y2;y++) {
+      uint32_t row=(uint32_t)(y-area->y1);
+      uint32_t col=(uint32_t)(x1-area->x1);
+      tft.setAddrWindow(x1,y,width,1);
+      tft.writePixels((uint16_t *)&pixels[row*(uint32_t)(area->x2-area->x1+1)+col],
+                      width,true,false);
+    }
+    tft.endWrite();
+  }
+  static bool firstFlush=true;
+  if(firstFlush) {
+    firstFlush=false;
+    Serial.printf("ESPOD: first LVGL flush x=%d..%d y=%d..%d\\n",
+                  (int)area->x1,(int)area->x2,(int)area->y1,(int)area->y2);
+  }
   lv_disp_flush_ready(disp);
 }
 
@@ -741,6 +759,9 @@ void setup() {
   );
 
   tft.begin();
+  // CYD ILI9341 modules can show tearing/unstable pixels at the library's
+  // higher default SPI clock. Use a conservative 20 MHz for reliable writes.
+  tft.setSPISpeed(20000000);
   tft.setRotation(3);  // 180°: USB-порт CYD снизу
   tft.fillScreen(ILI9341_BLACK);
   Serial.println("ESPOD: TFT initialized");
