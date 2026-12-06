@@ -27,8 +27,6 @@
 #include <FS.h>
 #include <BluetoothA2DPSource.h>
 #include <Adafruit_GFX.h>
-#define LV_CONF_SKIP
-#define LV_COLOR_DEPTH 16
 #include <lvgl.h>
 #include <Adafruit_ILI9341.h>
 #include <TJpg_Decoder.h>
