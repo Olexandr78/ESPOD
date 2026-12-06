@@ -52,7 +52,7 @@ jobs:
           ARDUINO_BUILD_FQBN: esp32:esp32:esp32
         run: |
           arduino-cli compile \
-            --fqbn esp32:esp32:esp32 \
+            --fqbn esp32:esp32:esp32:PartitionScheme=huge_app \
             --warnings all \
             --build-path "$GITHUB_WORKSPACE/build" \
             "$GITHUB_WORKSPACE/build-src/ESPOD"
