@@ -48,6 +48,8 @@ jobs:
           cp minimp3.h build-src/ESPOD/minimp3.h
 
       - name: Compile ESP32 firmware
+        env:
+          ARDUINO_BUILD_FQBN: esp32:esp32:esp32
         run: |
           arduino-cli compile \
             --fqbn esp32:esp32:esp32 \
