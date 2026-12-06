@@ -150,6 +150,7 @@ portMUX_TYPE pcmMux = portMUX_INITIALIZER_UNLOCKED;
 int32_t audioCallback(uint8_t *data, int32_t len);
 
 void startBluetooth();
+void bluetoothStartupTask(void *parameter);
 void scanMusic();
 void scanPhotos();
 void openTrack(int index);
@@ -498,6 +499,16 @@ void startBluetooth() {
   a2dp.start();
 }
 
+// Bluetooth initialization runs asynchronously on Core 0.
+void bluetoothStartupTask(void *parameter) {
+  (void)parameter;
+  vTaskDelay(pdMS_TO_TICKS(1200));
+  Serial.printf("ESPOD: Bluetooth startup task on Core %d\\n", xPortGetCoreID());
+  startBluetooth();
+  Serial.println("ESPOD: Bluetooth start requested");
+  vTaskDelete(nullptr);
+}
+
 // ============================================================
 // MP3 PLAYBACK
 // ============================================================
@@ -831,13 +842,22 @@ void setup() {
     "MP3 Decoder",
     8192,
     nullptr,
-    2,
+    1,
     &decoderTaskHandle,
-    1
+    0
   );
 
-  // Bluetooth A2DP
-  startBluetooth();
+  // Core 1 remains dedicated to the Arduino/LVGL UI loop.
+  // Core 0 handles Bluetooth and the lower-priority MP3 decoder.
+  xTaskCreatePinnedToCore(
+    bluetoothStartupTask,
+    "BT Startup",
+    6144,
+    nullptr,
+    1,
+    nullptr,
+    0
+  );
 
   currentScreen = SCREEN_HOME;
   drawHome();
