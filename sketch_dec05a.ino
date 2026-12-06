@@ -27,6 +27,9 @@
 #include <FS.h>
 #include <BluetoothA2DPSource.h>
 #include <Adafruit_GFX.h>
+#define LV_CONF_SKIP
+#define LV_COLOR_DEPTH 16
+#include <lvgl.h>
 #include <Adafruit_ILI9341.h>
 #include <TJpg_Decoder.h>
 #include <XPT2046_Touchscreen.h>
@@ -160,360 +163,258 @@ void drawPhotos();
 void drawBluetooth();
 void playNext();
 void playPrevious();
+uint16_t readTouch12(uint8_t command);
+TS_Point readTouchPoint();
+bool touchPressed();
+void openPhoto(int index);
 
 // ============================================================
-// DISPLAY HELPERS
+// LVGL 8 UI — all screens, widgets and touch are managed by LVGL
 // ============================================================
+static lv_disp_draw_buf_t lvDrawBuffer;
+static lv_color_t lvDrawPixels[320 * 12];
+static lv_disp_drv_t lvDisplay;
+static lv_indev_drv_t lvInput;
+static lv_obj_t *lvRoot = nullptr;
+static lv_obj_t *lvList = nullptr;
+static lv_obj_t *lvPhotoCanvas = nullptr;
+static lv_color_t lvPhotoPixels[320 * 190];
 
-void drawHeader(const char *title) {
-  tft.fillScreen(ILI9341_BLACK);
-  tft.fillRect(0, 0, 320, 38, ILI9341_NAVY);
+enum UiAction {
+  UI_HOME_MUSIC=1, UI_HOME_PHOTOS, UI_HOME_BT, UI_HOME_PLAYER,
+  UI_BACK, UI_PLAY_SELECTED, UI_PHOTO_OPEN, UI_MORE,
+  UI_PREVIOUS, UI_PAUSE, UI_NEXT, UI_BT_SCAN, UI_BT_CONNECT,
+  UI_TRACK_BASE=1000, UI_PHOTO_BASE=1200, UI_BT_BASE=1400
+};
 
-  tft.setTextColor(ILI9341_WHITE);
-  tft.setTextSize(2);
-  tft.setCursor(10, 10);
-  tft.print(title);
+static void lvFlush(lv_disp_drv_t *disp,const lv_area_t *area,lv_color_t *pixels) {
+  uint32_t width=(uint32_t)(area->x2-area->x1+1);
+  uint32_t height=(uint32_t)(area->y2-area->y1+1);
+  tft.startWrite();
+  tft.setAddrWindow(area->x1,area->y1,width,height);
+  tft.pushColors((uint16_t *)&pixels->full,width*height,true);
+  tft.endWrite();
+  lv_disp_flush_ready(disp);
 }
 
-void drawButton(
-  int x,
-  int y,
-  int w,
-  int h,
-  const char *label,
-  uint16_t color
-) {
-  tft.fillRoundRect(x, y, w, h, 7, color);
-  tft.drawRoundRect(x, y, w, h, 7, ILI9341_WHITE);
-
-  tft.setTextColor(ILI9341_WHITE);
-  tft.setTextSize(2);
-
-  int16_t x1, y1;
-  uint16_t tw, th;
-
-  tft.getTextBounds(
-    label, 0, 0,
-    &x1, &y1, &tw, &th
-  );
-
-  tft.setCursor(
-    x + (w - tw) / 2,
-    y + (h - th) / 2
-  );
-
-  tft.print(label);
+static void lvTouchRead(lv_indev_drv_t *,lv_indev_data_t *data) {
+  if(!touchPressed()){data->state=LV_INDEV_STATE_REL;return;}
+  TS_Point p=readTouchPoint();
+  data->point.x=constrain(319-map((int)p.x,200,3800,0,319),0,319);
+  data->point.y=constrain(239-map((int)p.y,200,3800,0,239),0,239);
+  data->state=LV_INDEV_STATE_PR;
 }
 
-// ============================================================
-// HOME SCREEN
-// ============================================================
+static void lvAction(lv_event_t *event) {
+  if(lv_event_get_code(event)!=LV_EVENT_CLICKED)return;
+  int action=(int)(intptr_t)lv_event_get_user_data(event);
+  if(action>=UI_TRACK_BASE&&action<UI_PHOTO_BASE){currentTrack=action-UI_TRACK_BASE;drawMusic();return;}
+  if(action>=UI_PHOTO_BASE&&action<UI_BT_BASE){currentPhoto=action-UI_PHOTO_BASE;drawPhotos();return;}
+  if(action>=UI_BT_BASE){selectedBT=action-UI_BT_BASE;drawBluetooth();return;}
+  switch(action){
+    case UI_HOME_MUSIC: scanMusic();currentScreen=SCREEN_MUSIC;drawMusic();break;
+    case UI_HOME_PHOTOS: scanPhotos();currentScreen=SCREEN_PHOTOS;drawPhotos();break;
+    case UI_HOME_BT: currentScreen=SCREEN_BLUETOOTH;drawBluetooth();break;
+    case UI_HOME_PLAYER: currentScreen=SCREEN_PLAYER;drawPlayer();break;
+    case UI_BACK:
+      currentScreen=(currentScreen==SCREEN_PHOTO)?SCREEN_PHOTOS:SCREEN_HOME;
+      drawScreen();break;
+    case UI_PLAY_SELECTED:
+      if(trackCount){openTrack(currentTrack);currentScreen=SCREEN_PLAYER;drawPlayer();}
+      break;
+    case UI_PHOTO_OPEN: openPhoto(currentPhoto);break;
+    case UI_MORE:
+      if(currentScreen==SCREEN_MUSIC&&trackCount){currentTrack=(currentTrack+10)%trackCount;drawMusic();}
+      else if(currentScreen==SCREEN_PHOTOS&&photoCount){currentPhoto=(currentPhoto+10)%photoCount;drawPhotos();}
+      break;
+    case UI_PREVIOUS:
+      if(currentScreen==SCREEN_PLAYER)playPrevious();
+      else if(photoCount){currentPhoto=(currentPhoto-1+photoCount)%photoCount;openPhoto(currentPhoto);}
+      break;
+    case UI_PAUSE:
+      if(playing)paused=!paused;else if(trackCount)openTrack(currentTrack);
+      drawPlayer();break;
+    case UI_NEXT:
+      if(currentScreen==SCREEN_PLAYER)playNext();
+      else if(photoCount){currentPhoto=(currentPhoto+1)%photoCount;openPhoto(currentPhoto);}
+      break;
+    case UI_BT_SCAN: btCount=0;btScanning=true;a2dp.start();drawBluetooth();break;
+    case UI_BT_CONNECT:
+      if(selectedBT>=0&&selectedBT<btCount){a2dp.cancel_discovery();a2dp.connect_to(btDevices[selectedBT].address);}
+      break;
+  }
+}
+
+static lv_obj_t *lvButton(lv_obj_t *parent,const char *caption,int action,int width,int height,uint32_t color) {
+  lv_obj_t *button=lv_btn_create(parent);
+  lv_obj_set_size(button,width,height);
+  lv_obj_set_style_bg_color(button,lv_color_hex(color),LV_PART_MAIN);
+  lv_obj_set_style_radius(button,8,LV_PART_MAIN);
+  lv_obj_add_event_cb(button,lvAction,LV_EVENT_CLICKED,(void *)(intptr_t)action);
+  lv_obj_t *label=lv_label_create(button);
+  lv_label_set_text(label,caption);
+  lv_label_set_long_mode(label,LV_LABEL_LONG_DOT);
+  lv_obj_set_width(label,width-12);
+  lv_obj_center(label);
+  return button;
+}
+
+static void lvStartScreen(const char *caption) {
+  lvRoot=lv_scr_act();
+  lv_obj_clean(lvRoot);
+  lv_obj_set_style_bg_color(lvRoot,lv_color_hex(0x08111F),LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(lvRoot,LV_OPA_COVER,LV_PART_MAIN);
+
+  lv_obj_t *header=lv_obj_create(lvRoot);
+  lv_obj_remove_style_all(header);
+  lv_obj_set_size(header,320,36);
+  lv_obj_align(header,LV_ALIGN_TOP_MID,0,0);
+  lv_obj_set_style_bg_color(header,lv_color_hex(0x17345F),LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(header,LV_OPA_COVER,LV_PART_MAIN);
+  lv_obj_t *title=lv_label_create(header);
+  lv_label_set_text(title,caption);
+  lv_obj_center(title);
+  lv_obj_set_style_text_color(title,lv_color_white(),0);
+
+  lvList=lv_obj_create(lvRoot);
+  lv_obj_set_size(lvList,312,190);
+  lv_obj_align(lvList,LV_ALIGN_TOP_MID,0,38);
+  lv_obj_set_style_bg_opa(lvList,LV_OPA_TRANSP,0);
+  lv_obj_set_style_border_width(lvList,0,0);
+  lv_obj_set_style_pad_all(lvList,3,0);
+  lv_obj_set_style_pad_row(lvList,5,0);
+  lv_obj_set_flex_flow(lvList,LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(lvList,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_scrollbar_mode(lvList,LV_SCROLLBAR_MODE_AUTO);
+}
+
+static lv_obj_t *lvBottomBar(void) {
+  lv_obj_t *bar=lv_obj_create(lvRoot);
+  lv_obj_remove_style_all(bar);
+  lv_obj_set_size(bar,320,44);
+  lv_obj_align(bar,LV_ALIGN_BOTTOM_MID,0,0);
+  lv_obj_set_flex_flow(bar,LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(bar,LV_FLEX_ALIGN_SPACE_EVENLY,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
+  return bar;
+}
 
 void drawHome() {
-  drawHeader("ESPOD TOUCH");
-
-  drawButton(20, 55, 130, 65, "MUSIC", ILI9341_BLUE);
-  drawButton(170, 55, 130, 65, "PHOTOS", ILI9341_DARKGREEN);
-
-  drawButton(20, 135, 130, 65, "BLUETOOTH", ILI9341_PURPLE);
-  drawButton(170, 135, 130, 65, "PLAYER", ILI9341_MAROON);
-
-  tft.setTextSize(2);
-  tft.setTextColor(sdReady ? ILI9341_GREEN : ILI9341_RED);
-  tft.setCursor(20, 205);
-  tft.print("SD: ");
-  tft.print(sdReady ? "READY" : "ERROR");
-
-  tft.setTextColor(ILI9341_WHITE);
-  tft.setCursor(20, 225);
-  tft.print(statusText);
-}
-
-// ============================================================
-// MUSIC LIBRARY
-// ============================================================
-
-void scanMusic() {
-  trackCount = 0;
-
-  if (!sdReady) return;
-
-  File root = SD.open("/");
-  if (!root) return;
-
-  File entry = root.openNextFile();
-
-  while (entry && trackCount < MAX_TRACKS) {
-    if (!entry.isDirectory()) {
-      String name = String(entry.name());
-      String lower = name;
-      lower.toLowerCase();
-
-      if (lower.endsWith(".mp3")) {
-        if (!name.startsWith("/")) {
-          name = "/" + name;
-        }
-
-        tracks[trackCount++] = name;
-      }
-    }
-
-    entry.close();
-    entry = root.openNextFile();
-  }
-
-  root.close();
+  lvStartScreen("ESPOD TOUCH");
+  lv_obj_set_flex_flow(lvList,LV_FLEX_FLOW_ROW_WRAP);
+  lv_obj_set_flex_align(lvList,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
+  lvButton(lvList,"MUSIC",UI_HOME_MUSIC,145,58,0x245AA8);
+  lvButton(lvList,"PHOTOS",UI_HOME_PHOTOS,145,58,0x187448);
+  lvButton(lvList,"BLUETOOTH",UI_HOME_BT,145,58,0x68449B);
+  lvButton(lvList,"PLAYER",UI_HOME_PLAYER,145,58,0x91434B);
+  lv_obj_t *status=lv_label_create(lvList);
+  lv_label_set_text_fmt(status,"SD: %s  |  %s",sdReady?"READY":"ERROR",statusText.c_str());
+  lv_obj_set_style_text_color(status,sdReady?lv_color_hex(0x55E28A):lv_color_hex(0xFF6868),0);
 }
 
 void drawMusic() {
-  drawHeader("MUSIC LIBRARY");
-
-  tft.setTextSize(1);
-
-  for (int i = 0; i < trackCount && i < 10; i++) {
-    int y = 48 + i * 25;
-
-    tft.fillRoundRect(
-      5, y, 310, 22, 4,
-      i == currentTrack ? ILI9341_DARKGREEN : ILI9341_DARKGREY
-    );
-
-    tft.setTextColor(ILI9341_WHITE);
-    tft.setCursor(12, y + 7);
-    tft.print(i + 1);
-    tft.print(". ");
-    tft.print(tracks[i]);
+  lvStartScreen("MUSIC LIBRARY");
+  if(trackCount==0){lv_obj_t *empty=lv_label_create(lvList);lv_label_set_text(empty,sdReady?"No MP3 files found":"SD CARD ERROR");}
+  for(int i=0;i<trackCount;i++){
+    String caption=String(i+1)+". "+tracks[i];
+    lvButton(lvList,caption.c_str(),UI_TRACK_BASE+i,294,29,i==currentTrack?0x176B45:0x29384D);
   }
-
-  drawButton(5, 190, 95, 40, "BACK", ILI9341_RED);
-  drawButton(112, 190, 95, 40, "PLAY", ILI9341_GREEN);
-  drawButton(220, 190, 95, 40, "MORE", ILI9341_BLUE);
+  lv_obj_t *bar=lvBottomBar();
+  lvButton(bar,"BACK",UI_BACK,88,36,0xA83D45);
+  lvButton(bar,"PLAY",UI_PLAY_SELECTED,88,36,0x21834C);
+  lvButton(bar,"MORE",UI_MORE,88,36,0x2456A6);
 }
-
-// ============================================================
-// PLAYER SCREEN
-// ============================================================
 
 void drawPlayer() {
-  drawHeader("ESPOD PLAYER");
-
-  tft.setTextColor(ILI9341_WHITE);
-  tft.setTextSize(2);
-
-  tft.setCursor(10, 65);
-
-  if (trackCount > 0 && currentTrack < trackCount) {
-    tft.println(tracks[currentTrack]);
-  } else {
-    tft.println("No MP3 files");
-  }
-
-  tft.setCursor(10, 115);
-  tft.setTextColor(playing ? ILI9341_GREEN : ILI9341_YELLOW);
-
-  if (paused) {
-    tft.println("PAUSED");
-  } else if (playing) {
-    tft.println("PLAYING");
-  } else {
-    tft.println("STOPPED");
-  }
-
-  tft.setTextColor(ILI9341_WHITE);
-  tft.setCursor(10, 155);
-  tft.print("Bluetooth: ");
-  tft.println(btConnected ? "CONNECTED" : "NOT CONNECTED");
-
-  drawButton(5, 180, 70, 50, "<<", ILI9341_BLUE);
-  drawButton(85, 180, 70, 50, paused ? "PLAY" : "PAUSE", ILI9341_GREEN);
-  drawButton(165, 180, 70, 50, ">>", ILI9341_BLUE);
-  drawButton(245, 180, 70, 50, "BACK", ILI9341_RED);
-}
-
-// ============================================================
-// PHOTO LIBRARY
-// ============================================================
-
-void scanPhotos() {
-  photoCount = 0;
-
-  if (!sdReady) return;
-
-  File root = SD.open("/");
-  if (!root) return;
-
-  File entry = root.openNextFile();
-
-  while (entry && photoCount < MAX_PHOTOS) {
-    if (!entry.isDirectory()) {
-      String name = String(entry.name());
-      String lower = name;
-      lower.toLowerCase();
-
-      if (
-        lower.endsWith(".jpg") ||
-        lower.endsWith(".jpeg")
-      ) {
-        if (!name.startsWith("/")) {
-          name = "/" + name;
-        }
-
-        photos[photoCount++] = name;
-      }
-    }
-
-    entry.close();
-    entry = root.openNextFile();
-  }
-
-  root.close();
+  lvStartScreen("ESPOD PLAYER");
+  lv_obj_t *name=lv_label_create(lvList);
+  lv_label_set_text(name,(trackCount&&currentTrack<trackCount)?tracks[currentTrack].c_str():"No MP3 files");
+  lv_obj_set_width(name,292);
+  lv_label_set_long_mode(name,LV_LABEL_LONG_WRAP);
+  lv_obj_t *state=lv_label_create(lvList);
+  lv_label_set_text_fmt(state,"%s  |  Bluetooth: %s",paused?"PAUSED":(playing?"PLAYING":"STOPPED"),btConnected?"CONNECTED":"NOT CONNECTED");
+  lv_obj_set_style_text_color(state,playing?lv_color_hex(0x55E28A):lv_color_hex(0xE8D070),0);
+  lv_obj_t *bar=lvBottomBar();
+  lvButton(bar,"PREV",UI_PREVIOUS,72,36,0x2456A6);
+  lvButton(bar,paused?"PLAY":"PAUSE",UI_PAUSE,82,36,0x21834C);
+  lvButton(bar,"NEXT",UI_NEXT,72,36,0x2456A6);
+  lvButton(bar,"BACK",UI_BACK,72,36,0xA83D45);
 }
 
 void drawPhotos() {
-  drawHeader("PHOTO LIBRARY");
-
-  tft.setTextSize(1);
-
-  for (int i = 0; i < photoCount && i < 10; i++) {
-    int y = 48 + i * 25;
-
-    tft.fillRoundRect(
-      5, y, 310, 22, 4,
-      i == currentPhoto ? ILI9341_DARKGREEN : ILI9341_DARKGREY
-    );
-
-    tft.setTextColor(ILI9341_WHITE);
-    tft.setCursor(12, y + 7);
-    tft.print(i + 1);
-    tft.print(". ");
-    tft.print(photos[i]);
+  lvStartScreen("PHOTO LIBRARY");
+  if(photoCount==0){lv_obj_t *empty=lv_label_create(lvList);lv_label_set_text(empty,sdReady?"No JPG/JPEG files found":"SD CARD ERROR");}
+  for(int i=0;i<photoCount;i++){
+    String caption=String(i+1)+". "+photos[i];
+    lvButton(lvList,caption.c_str(),UI_PHOTO_BASE+i,294,29,i==currentPhoto?0x176B45:0x29384D);
   }
-
-  drawButton(5, 190, 95, 40, "BACK", ILI9341_RED);
-  drawButton(112, 190, 95, 40, "OPEN", ILI9341_GREEN);
-  drawButton(220, 190, 95, 40, "MORE", ILI9341_BLUE);
+  lv_obj_t *bar=lvBottomBar();
+  lvButton(bar,"BACK",UI_BACK,88,36,0xA83D45);
+  lvButton(bar,"OPEN",UI_PHOTO_OPEN,88,36,0x21834C);
+  lvButton(bar,"MORE",UI_MORE,88,36,0x2456A6);
 }
 
-// TJpg_Decoder callback
-bool jpegOutput(
-  int16_t x,
-  int16_t y,
-  uint16_t w,
-  uint16_t h,
-  uint16_t *bitmap
-) {
-  if (y >= tft.height()) return 0;
-  if (x >= tft.width()) return 0;
-
-  tft.drawRGBBitmap(x, y, bitmap, w, h);
-
-  return 1;
+bool jpegOutput(int16_t x,int16_t y,uint16_t w,uint16_t h,uint16_t *bitmap) {
+  if(!lvPhotoCanvas)return false;
+  for(uint16_t row=0;row<h;row++){
+    int py=(int)y+(int)row-38;
+    if(py<0||py>=190)continue;
+    for(uint16_t col=0;col<w;col++){
+      int px=(int)x+(int)col;
+      if(px<0||px>=320)continue;
+      lvPhotoPixels[py*320+px].full=bitmap[row*w+col];
+    }
+  }
+  return true;
 }
 
 void openPhoto(int index) {
-  if (!sdReady || index < 0 || index >= photoCount) {
-    return;
-  }
-
-  currentPhoto = index;
-
-  tft.fillScreen(ILI9341_BLACK);
-
-  File photoFile = SD.open(photos[currentPhoto], FILE_READ);
-  if (!photoFile) {
-    tft.setTextColor(ILI9341_RED);
-    tft.setCursor(10, 10);
-    tft.print("PHOTO OPEN ERROR");
-    return;
-  }
-  TJpgDec.drawSdJpg(0, 0, photoFile);
+  if(!sdReady||index<0||index>=photoCount)return;
+  currentPhoto=index;
+  lvStartScreen("PHOTO VIEWER");
+  memset(lvPhotoPixels,0,sizeof(lvPhotoPixels));
+  lvPhotoCanvas=lv_canvas_create(lvRoot);
+  lv_canvas_set_buffer(lvPhotoCanvas,lvPhotoPixels,320,190,LV_IMG_CF_TRUE_COLOR);
+  lv_obj_set_size(lvPhotoCanvas,320,190);
+  lv_obj_align(lvPhotoCanvas,LV_ALIGN_TOP_MID,0,38);
+  File photoFile=SD.open(photos[index],FILE_READ);
+  if(!photoFile){lv_obj_t *err=lv_label_create(lvList);lv_label_set_text(err,"PHOTO OPEN ERROR");return;}
+  TJpgDec.drawSdJpg(0,38,photoFile);
   photoFile.close();
-
-  drawButton(5, 190, 95, 40, "BACK", ILI9341_RED);
-  drawButton(112, 190, 95, 40, "PREV", ILI9341_BLUE);
-  drawButton(220, 190, 95, 40, "NEXT", ILI9341_BLUE);
-
-  currentScreen = SCREEN_PHOTO;
-}
-
-// ============================================================
-// BLUETOOTH DEVICE LIST
-// ============================================================
-
-bool onDeviceFound(
-  const char *name,
-  uint8_t *address,
-  int rssi
-) {
-  if (!name || !address || btCount >= MAX_BT) return false;
-
-  for (int i = 0; i < btCount; i++) {
-    if (memcmp(btDevices[i].address, address, 6) == 0) {
-      return false;
-    }
-  }
-
-  strncpy(
-    btDevices[btCount].name,
-    name,
-    sizeof(btDevices[btCount].name) - 1
-  );
-
-  memcpy(btDevices[btCount].address, address, 6);
-
-  btCount++;
-  return false; // Keep scanning; connection is selected manually.
-}
-
-void onDiscovery(esp_bt_gap_discovery_state_t state) {
-  btScanning =
-    state == ESP_BT_GAP_DISCOVERY_STARTED;
-}
-
-void onConnection(
-  esp_a2d_connection_state_t state,
-  void *ptr
-) {
-  btConnected =
-    state == ESP_A2D_CONNECTION_STATE_CONNECTED;
-
-  statusText = btConnected
-    ? "Bluetooth connected"
-    : "Bluetooth disconnected";
-}
-
-void startBluetooth() {
-  a2dp.set_ssid_callback(onDeviceFound);
-  a2dp.set_discovery_mode_callback(onDiscovery);
-  a2dp.set_on_connection_state_changed(onConnection);
-  a2dp.set_data_callback(audioCallback);
-
-  a2dp.start();
+  lv_obj_invalidate(lvPhotoCanvas);
+  lv_obj_t *bar=lvBottomBar();
+  lvButton(bar,"BACK",UI_BACK,88,36,0xA83D45);
+  lvButton(bar,"PREV",UI_PREVIOUS,88,36,0x2456A6);
+  lvButton(bar,"NEXT",UI_NEXT,88,36,0x2456A6);
+  currentScreen=SCREEN_PHOTO;
 }
 
 void drawBluetooth() {
-  drawHeader("BLUETOOTH");
-
-  tft.setTextSize(2);
-  tft.setTextColor(ILI9341_WHITE);
-
-  for (int i = 0; i < btCount && i < 8; i++) {
-    int y = 48 + i * 30;
-
-    tft.fillRoundRect(
-      5, y, 310, 26, 4,
-      selectedBT == i ? ILI9341_DARKGREEN : ILI9341_DARKGREY
-    );
-
-    tft.setCursor(12, y + 5);
-    tft.print(i + 1);
-    tft.print(". ");
-    tft.print(btDevices[i].name);
+  lvStartScreen("BLUETOOTH");
+  lv_obj_t *state=lv_label_create(lvList);
+  lv_label_set_text_fmt(state,"%s  |  %d DEVICES",btScanning?"SCANNING":(btConnected?"CONNECTED":"READY"),btCount);
+  for(int i=0;i<btCount;i++){
+    String caption=String(i+1)+". "+btDevices[i].name;
+    lvButton(lvList,caption.c_str(),UI_BT_BASE+i,294,29,selectedBT==i?0x176B45:0x29384D);
   }
+  lv_obj_t *bar=lvBottomBar();
+  lvButton(bar,"BACK",UI_BACK,88,36,0xA83D45);
+  lvButton(bar,"SCAN",UI_BT_SCAN,88,36,0x2456A6);
+  lvButton(bar,"CONNECT",UI_BT_CONNECT,88,36,0x21834C);
+}
 
-  drawButton(5, 190, 95, 40, "BACK", ILI9341_RED);
-  drawButton(112, 190, 95, 40, "SCAN", ILI9341_BLUE);
-  drawButton(220, 190, 95, 40, "CONNECT", ILI9341_GREEN);
+void handleTouch() {
+  // LVGL's input driver polls the XPT2046 controller.
+}
+
+void drawScreen() {
+  switch(currentScreen){
+    case SCREEN_HOME:drawHome();break;
+    case SCREEN_MUSIC:drawMusic();break;
+    case SCREEN_PLAYER:drawPlayer();break;
+    case SCREEN_BLUETOOTH:drawBluetooth();break;
+    case SCREEN_PHOTOS:drawPhotos();break;
+    case SCREEN_PHOTO:openPhoto(currentPhoto);break;
+  }
 }
 
 // ============================================================
@@ -975,6 +876,17 @@ void setup() {
   digitalWrite(TP_CS, HIGH);
   digitalWrite(TP_SCK, HIGH);
 
+  // LVGL display + touch drivers (LVGL 8.3)
+  lv_init();
+  lv_disp_draw_buf_init(&lvDrawBuffer,lvDrawPixels,nullptr,320*12);
+  lv_disp_drv_init(&lvDisplay);
+  lvDisplay.hor_res=320;lvDisplay.ver_res=240;
+  lvDisplay.flush_cb=lvFlush;lvDisplay.draw_buf=&lvDrawBuffer;
+  lv_disp_drv_register(&lvDisplay);
+  lv_indev_drv_init(&lvInput);
+  lvInput.type=LV_INDEV_TYPE_POINTER;lvInput.read_cb=lvTouchRead;
+  lv_indev_drv_register(&lvInput);
+
   // JPEG decoder
   TJpgDec.setJpgScale(1);
   TJpgDec.setCallback(jpegOutput);
@@ -1032,7 +944,7 @@ void setup() {
   Serial.println("ESPOD: home screen drawn");
 
   Serial.println();
-  Serial.println("===== ESPOD TOUCH 0.2 =====");
+  Serial.println("===== ESPOD TOUCH 0.3 LVGL =====");
   Serial.println("MP3 decoder: minimp3");
   Serial.println("Bluetooth: A2DP Source");
   Serial.println("Photos: JPG/JPEG");
@@ -1049,7 +961,7 @@ void setup() {
 // ============================================================
 
 void loop() {
-  handleTouch();
+  lv_timer_handler();
 
   // Update player display after track changes.
   static int previousTrack = -1;
