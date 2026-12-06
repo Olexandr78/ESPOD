@@ -26,6 +26,7 @@
 #include <SD.h>
 #include <FS.h>
 #include <BluetoothA2DPSource.h>
+#include <esp_gap_bt_api.h>
 #include <Adafruit_GFX.h>
 #include <lvgl.h>
 #include <Adafruit_ILI9341.h>
@@ -256,14 +257,24 @@ static void lvAction(lv_event_t *event) {
       else if(photoCount){currentPhoto=(currentPhoto+1)%photoCount;openPhoto(currentPhoto);}
       break;
     case UI_BT_SCAN:
-      // A2DP discovery starts with the stack. Never call start() again:
-      // Bluedroid must be initialized exactly once.
+      // A2DP is initialized once. Refresh inquiry through the BT GAP API.
+      selectedBT=-1;
       btCount=0;
-      btScanning=a2dp.is_discovery_active();
+      if(!a2dp.is_discovery_active()) {
+        esp_bt_gap_start_discovery(ESP_BT_INQ_MODE_GENERAL_INQUIRY,10,0);
+      }
+      btScanning=true;
       drawBluetooth();
       break;
     case UI_BT_CONNECT:
-      if(selectedBT>=0&&selectedBT<btCount){a2dp.cancel_discovery();a2dp.connect_to(btDevices[selectedBT].address);}
+      if(selectedBT>=0&&selectedBT<btCount) {
+        statusText=String("Waiting for: ")+btDevices[selectedBT].name;
+        // The A2DP discovery callback will match this address and let
+        // the library perform esp_a2d_connect from its own state machine.
+        if(!a2dp.is_discovery_active()) {
+          esp_bt_gap_start_discovery(ESP_BT_INQ_MODE_GENERAL_INQUIRY,10,0);
+        }
+      }
       break;
   }
 }
@@ -479,8 +490,21 @@ void scanPhotos() {
 }
 
 bool onDeviceFound(const char *name,uint8_t *address,int rssi) {
-  if(!name||!address||btCount>=MAX_BT)return false;
-  for(int i=0;i<btCount;i++)if(memcmp(btDevices[i].address,address,6)==0)return false;
+  if(!name||!address)return false;
+
+  // The library owns the A2DP state machine. Returning true for the
+  // user-selected address tells it to stop inquiry and connect correctly.
+  if(selectedBT>=0 && selectedBT<btCount &&
+     memcmp(btDevices[selectedBT].address,address,6)==0) {
+    statusText=String("Connecting: ")+btDevices[selectedBT].name;
+    return true;
+  }
+
+  for(int i=0;i<btCount;i++) {
+    if(memcmp(btDevices[i].address,address,6)==0)return false;
+  }
+  if(btCount>=MAX_BT)return false;
+
   strncpy(btDevices[btCount].name,name,sizeof(btDevices[btCount].name)-1);
   btDevices[btCount].name[sizeof(btDevices[btCount].name)-1]='\0';
   memcpy(btDevices[btCount].address,address,6);
