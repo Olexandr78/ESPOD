@@ -29,6 +29,7 @@ jobs:
         run: |
           arduino-cli lib install "Adafruit GFX Library"
           arduino-cli lib install "Adafruit BusIO"
+          arduino-cli lib install "lvgl@8.3.11"
           arduino-cli lib install --zip-path ./ESP32-A2DP.zip
           arduino-cli lib install --zip-path ./Adafruit_ILI9341.zip
           arduino-cli lib install --zip-path ./TJpg_Decoder.zip
