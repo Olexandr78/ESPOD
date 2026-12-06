@@ -1029,6 +1029,10 @@ void setup() {
 // ============================================================
 
 void loop() {
+  static uint32_t lvLastTick=millis();
+  uint32_t lvNow=millis();
+  lv_tick_inc(lvNow-lvLastTick);
+  lvLastTick=lvNow;
   lv_timer_handler();
 
   // Update player display after track changes.
