@@ -87,6 +87,8 @@ int photoCount = 0;
 
 int currentTrack = 0;
 int currentPhoto = 0;
+int trackOffset = 0;
+int photoOffset = 0;
 
 File mp3File;
 File jpgFile;
@@ -224,8 +226,8 @@ static void lvAction(lv_event_t *event) {
       break;
     case UI_PHOTO_OPEN: openPhoto(currentPhoto);break;
     case UI_MORE:
-      if(currentScreen==SCREEN_MUSIC&&trackCount){currentTrack=(currentTrack+10)%trackCount;drawMusic();}
-      else if(currentScreen==SCREEN_PHOTOS&&photoCount){currentPhoto=(currentPhoto+10)%photoCount;drawPhotos();}
+      if(currentScreen==SCREEN_MUSIC&&trackCount){trackOffset=(trackOffset+5>=trackCount)?0:trackOffset+5;drawMusic();}
+      else if(currentScreen==SCREEN_PHOTOS&&photoCount){photoOffset=(photoOffset+5>=photoCount)?0:photoOffset+5;drawPhotos();}
       break;
     case UI_PREVIOUS:
       if(currentScreen==SCREEN_PLAYER)playPrevious();
@@ -314,7 +316,8 @@ void drawHome() {
 void drawMusic() {
   lvStartScreen("MUSIC LIBRARY");
   if(trackCount==0){lv_obj_t *empty=lv_label_create(lvList);lv_label_set_text(empty,sdReady?"No MP3 files found":"SD CARD ERROR");}
-  for(int i=0;i<trackCount;i++){
+  else {lv_obj_t *count=lv_label_create(lvList);lv_label_set_text_fmt(count,"TRACK %d-%d / %d",trackOffset+1,min(trackOffset+5,trackCount),trackCount);}
+  for(int i=trackOffset;i<trackCount&&i<trackOffset+5;i++){
     String caption=String(i+1)+". "+tracks[i];
     lvButton(lvList,caption.c_str(),UI_TRACK_BASE+i,294,29,i==currentTrack?0x176B45:0x29384D);
   }
@@ -343,7 +346,8 @@ void drawPlayer() {
 void drawPhotos() {
   lvStartScreen("PHOTO LIBRARY");
   if(photoCount==0){lv_obj_t *empty=lv_label_create(lvList);lv_label_set_text(empty,sdReady?"No JPG/JPEG files found":"SD CARD ERROR");}
-  for(int i=0;i<photoCount;i++){
+  else {lv_obj_t *count=lv_label_create(lvList);lv_label_set_text_fmt(count,"PHOTO %d-%d / %d",photoOffset+1,min(photoOffset+5,photoCount),photoCount);}
+  for(int i=photoOffset;i<photoCount&&i<photoOffset+5;i++){
     String caption=String(i+1)+". "+photos[i];
     lvButton(lvList,caption.c_str(),UI_PHOTO_BASE+i,294,29,i==currentPhoto?0x176B45:0x29384D);
   }
@@ -421,7 +425,7 @@ void drawScreen() {
 // SD library scans and Bluetooth discovery callbacks
 // ============================================================
 void scanMusic() {
-  trackCount=0;
+  trackCount=0;trackOffset=0;
   if(!sdReady)return;
   File root=SD.open("/");
   if(!root)return;
@@ -440,7 +444,7 @@ void scanMusic() {
 }
 
 void scanPhotos() {
-  photoCount=0;
+  photoCount=0;photoOffset=0;
   if(!sdReady)return;
   File root=SD.open("/");
   if(!root)return;
