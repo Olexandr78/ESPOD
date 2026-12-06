@@ -192,7 +192,7 @@ static void lvFlush(lv_disp_drv_t *disp,const lv_area_t *area,lv_color_t *pixels
   uint32_t height=(uint32_t)(area->y2-area->y1+1);
   tft.startWrite();
   tft.setAddrWindow(area->x1,area->y1,width,height);
-  tft.pushColors((uint16_t *)&pixels->full,width*height,true);
+  tft.writePixels((uint16_t *)&pixels->full,width*height,true,false);
   tft.endWrite();
   lv_disp_flush_ready(disp);
 }
@@ -718,197 +718,13 @@ bool touchPressed() {
   return digitalRead(TP_IRQ) == LOW;
 }
 
-void handleTouch() {
-  if (!touchPressed()) return;
 
-  TS_Point p = readTouchPoint();
-
-  // Typical CYD calibration.
-  // May need adjustment for a different board revision.
-  // Rotation 3 is the 180-degree counterpart of rotation 1.
-  // Invert both touch axes so the controls stay aligned with the image.
-  int x = 319 - map(p.x, 200, 3800, 0, 319);
-  int y = 239 - map(p.y, 200, 3800, 0, 239);
-
-  x = constrain(x, 0, 319);
-  y = constrain(y, 0, 239);
-
-  if (currentScreen == SCREEN_HOME) {
-    if (y > 55 && y < 120 && x < 155) {
-      scanMusic();
-      currentScreen = SCREEN_MUSIC;
-      drawMusic();
-    }
-    else if (y > 55 && y < 120 && x > 165) {
-      scanPhotos();
-      currentScreen = SCREEN_PHOTOS;
-      drawPhotos();
-    }
-    else if (y > 135 && y < 205 && x < 155) {
-      currentScreen = SCREEN_BLUETOOTH;
-      drawBluetooth();
-    }
-    else if (y > 135 && y < 205 && x > 165) {
-      currentScreen = SCREEN_PLAYER;
-      drawPlayer();
-    }
-  }
-
-  else if (currentScreen == SCREEN_MUSIC) {
-    if (y >= 190) {
-      if (x < 105) {
-        currentScreen = SCREEN_HOME;
-        drawHome();
-      }
-      else if (x < 215) {
-        openTrack(currentTrack);
-        currentScreen = SCREEN_PLAYER;
-        drawPlayer();
-      }
-      else {
-        currentTrack = (currentTrack + 10) % max(1, trackCount);
-        drawMusic();
-      }
-    }
-    else if (y >= 48 && trackCount > 0) {
-      int index = (y - 48) / 25;
-
-      if (index >= 0 && index < trackCount && index < 10) {
-        currentTrack = index;
-        drawMusic();
-      }
-    }
-  }
-
-  else if (currentScreen == SCREEN_PLAYER) {
-    if (y >= 180) {
-      if (x < 80) {
-        playPrevious();
-      }
-      else if (x < 160) {
-        if (playing) {
-          paused = !paused;
-        } else {
-          openTrack(currentTrack);
-        }
-
-        drawPlayer();
-      }
-      else if (x < 240) {
-        playNext();
-      }
-      else {
-        currentScreen = SCREEN_HOME;
-        drawHome();
-      }
-    }
-  }
-
-  else if (currentScreen == SCREEN_PHOTOS) {
-    if (y >= 190) {
-      if (x < 105) {
-        currentScreen = SCREEN_HOME;
-        drawHome();
-      }
-      else if (x < 215) {
-        openPhoto(currentPhoto);
-      }
-      else {
-        currentPhoto = (currentPhoto + 10) % max(1, photoCount);
-        drawPhotos();
-      }
-    }
-    else if (y >= 48 && photoCount > 0) {
-      int index = (y - 48) / 25;
-
-      if (index >= 0 && index < photoCount && index < 10) {
-        currentPhoto = index;
-        drawPhotos();
-      }
-    }
-  }
-
-  else if (currentScreen == SCREEN_PHOTO) {
-    if (y >= 190) {
-      if (x < 105) {
-        currentScreen = SCREEN_PHOTOS;
-        drawPhotos();
-      }
-      else if (x < 215) {
-        currentPhoto =
-          (currentPhoto - 1 + photoCount) % photoCount;
-
-        openPhoto(currentPhoto);
-      }
-      else {
-        currentPhoto =
-          (currentPhoto + 1) % photoCount;
-
-        openPhoto(currentPhoto);
-      }
-    }
-  }
-
-  else if (currentScreen == SCREEN_BLUETOOTH) {
-    if (y >= 190) {
-      if (x < 105) {
-        currentScreen = SCREEN_HOME;
-        drawHome();
-      }
-      else if (x < 215) {
-        btCount = 0;
-        btScanning = true;
-        a2dp.start();
-        drawBluetooth();
-      }
-      else if (selectedBT >= 0 && selectedBT < btCount) {
-        a2dp.cancel_discovery();
-        a2dp.connect_to(btDevices[selectedBT].address);
-      }
-    }
-    else if (y >= 48) {
-      int index = (y - 48) / 30;
-
-      if (index >= 0 && index < btCount && index < 8) {
-        selectedBT = index;
-        drawBluetooth();
-      }
-    }
-  }
-
-  delay(180);
-}
 
 // ============================================================
 // MAIN SCREEN DRAW
 // ============================================================
 
-void drawScreen() {
-  switch (currentScreen) {
-    case SCREEN_HOME:
-      drawHome();
-      break;
 
-    case SCREEN_MUSIC:
-      drawMusic();
-      break;
-
-    case SCREEN_PLAYER:
-      drawPlayer();
-      break;
-
-    case SCREEN_BLUETOOTH:
-      drawBluetooth();
-      break;
-
-    case SCREEN_PHOTOS:
-      drawPhotos();
-      break;
-
-    default:
-      break;
-  }
-}
 
 // ============================================================
 // SETUP
