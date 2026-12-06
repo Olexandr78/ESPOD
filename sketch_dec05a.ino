@@ -255,7 +255,13 @@ static void lvAction(lv_event_t *event) {
       if(currentScreen==SCREEN_PLAYER)playNext();
       else if(photoCount){currentPhoto=(currentPhoto+1)%photoCount;openPhoto(currentPhoto);}
       break;
-    case UI_BT_SCAN: btCount=0;btScanning=true;a2dp.start();drawBluetooth();break;
+    case UI_BT_SCAN:
+      // A2DP discovery starts with the stack. Never call start() again:
+      // Bluedroid must be initialized exactly once.
+      btCount=0;
+      btScanning=a2dp.is_discovery_active();
+      drawBluetooth();
+      break;
     case UI_BT_CONNECT:
       if(selectedBT>=0&&selectedBT<btCount){a2dp.cancel_discovery();a2dp.connect_to(btDevices[selectedBT].address);}
       break;
