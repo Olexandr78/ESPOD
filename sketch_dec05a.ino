@@ -418,6 +418,74 @@ void drawScreen() {
 }
 
 // ============================================================
+// SD library scans and Bluetooth discovery callbacks
+// ============================================================
+void scanMusic() {
+  trackCount=0;
+  if(!sdReady)return;
+  File root=SD.open("/");
+  if(!root)return;
+  File entry=root.openNextFile();
+  while(entry&&trackCount<MAX_TRACKS){
+    if(!entry.isDirectory()){
+      String name=String(entry.name());String lower=name;lower.toLowerCase();
+      if(lower.endsWith(".mp3")){
+        if(!name.startsWith("/"))name="/"+name;
+        tracks[trackCount++]=name;
+      }
+    }
+    entry.close();entry=root.openNextFile();
+  }
+  root.close();
+}
+
+void scanPhotos() {
+  photoCount=0;
+  if(!sdReady)return;
+  File root=SD.open("/");
+  if(!root)return;
+  File entry=root.openNextFile();
+  while(entry&&photoCount<MAX_PHOTOS){
+    if(!entry.isDirectory()){
+      String name=String(entry.name());String lower=name;lower.toLowerCase();
+      if(lower.endsWith(".jpg")||lower.endsWith(".jpeg")){
+        if(!name.startsWith("/"))name="/"+name;
+        photos[photoCount++]=name;
+      }
+    }
+    entry.close();entry=root.openNextFile();
+  }
+  root.close();
+}
+
+bool onDeviceFound(const char *name,uint8_t *address,int rssi) {
+  if(!name||!address||btCount>=MAX_BT)return false;
+  for(int i=0;i<btCount;i++)if(memcmp(btDevices[i].address,address,6)==0)return false;
+  strncpy(btDevices[btCount].name,name,sizeof(btDevices[btCount].name)-1);
+  btDevices[btCount].name[sizeof(btDevices[btCount].name)-1]='\0';
+  memcpy(btDevices[btCount].address,address,6);
+  btCount++;
+  return false;
+}
+
+void onDiscovery(esp_bt_gap_discovery_state_t state) {
+  btScanning=(state==ESP_BT_GAP_DISCOVERY_STARTED);
+}
+
+void onConnection(esp_a2d_connection_state_t state,void *) {
+  btConnected=(state==ESP_A2D_CONNECTION_STATE_CONNECTED);
+  statusText=btConnected?"Bluetooth connected":"Bluetooth disconnected";
+}
+
+void startBluetooth() {
+  a2dp.set_ssid_callback(onDeviceFound);
+  a2dp.set_discovery_mode_callback(onDiscovery);
+  a2dp.set_on_connection_state_changed(onConnection);
+  a2dp.set_data_callback(audioCallback);
+  a2dp.start();
+}
+
+// ============================================================
 // MP3 PLAYBACK
 // ============================================================
 
