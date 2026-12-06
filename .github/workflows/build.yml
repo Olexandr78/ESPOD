@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -67,3 +67,17 @@ jobs:
             build/*.map
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish BIN to repository
+        run: |
+          mkdir -p firmware
+          cp build/ESPOD.ino.bin firmware/ESPOD-LVGL.bin
+          if git diff --quiet -- firmware/ESPOD-LVGL.bin; then
+            echo "Firmware BIN is unchanged"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add firmware/ESPOD-LVGL.bin
+          git commit -m "Publish ESPOD LVGL firmware [skip ci]"
+          git push
