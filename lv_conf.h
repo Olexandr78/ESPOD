@@ -8,7 +8,7 @@
 #define LV_COLOR_SCREEN_TRANSP 0
 
 #define LV_MEM_CUSTOM 0
-#define LV_MEM_SIZE (64U * 1024U)
+#define LV_MEM_SIZE (32U * 1024U)
 #define LV_MEM_BUF_MAX_NUM 16
 
 #define LV_DISP_DEF_REFR_PERIOD 30
